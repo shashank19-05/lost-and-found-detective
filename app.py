@@ -244,7 +244,9 @@ def api_intake():
     for candidate in candidates:
         lost_item, found_item = (created, candidate) if item_type == 'lost' else (candidate, created)
         scored = match_items(lost_item, found_item)
-        match_trace.append(scored['reasoning'])
+        match_trace.append(
+            f"Compared {lost_item['title']} with {found_item['title']}; {scored['reasoning']}"
+        )
         if not scored['impossible'] and scored['score'] >= MATCH_THRESHOLD:
             lost_id = item_id if item_type == 'lost' else candidate['id']
             found_id = candidate['id'] if item_type == 'lost' else item_id

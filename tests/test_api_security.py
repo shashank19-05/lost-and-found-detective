@@ -88,7 +88,8 @@ def test_demo_seed_profile(tmp_path, monkeypatch):
     matches = client.get('/api/matches').get_json()
     assert len(items) == 8
     assert len(matches) == 4
-    assert sum(match['score'] >= 55 for match in matches) == 3
+    assert sum(match['score'] >= 65 for match in matches) == 3
+    assert all(match['signals']['image'] > 0 for match in matches)
     assert any(match['found_title'] == 'Calculator Near Lecture Hall' for match in matches)
     expected_images = {
         'Wireless Earbuds': 'seed_0.svg',
@@ -176,6 +177,8 @@ def test_end_to_end_workflow(tmp_path, monkeypatch):
     assert b'blue triangle sticker' not in rv.data
     trace = client.get(f'/api/activity/{found_id}').get_json()
     assert [entry['agent'] for entry in trace[:2]] == ['IntakeAgent', 'MatcherAgent']
+    assert any('TestLost' in entry['reasoning'] and 'TestFound' in entry['reasoning']
+               for entry in trace if entry['agent'] == 'MatcherAgent')
     assert 'blue triangle sticker' not in str(trace)
     assert 'owner@example.test' not in str(trace)
     assert 'blue triangle sticker' not in client.get('/api/items').get_data(as_text=True)

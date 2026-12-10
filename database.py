@@ -3,6 +3,10 @@ SQLite schema and auto-seeding for Lost & Found Detective
 """
 import sqlite3
 import os
+import hashlib
+import json
+from pathlib import Path
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from config import CAMPUS_ZONES
 
@@ -75,6 +79,38 @@ SEED_IMAGE_MAP = {
     'Glasses Case': 'seed_7.svg',
 }
 
+SEED_IMAGE_FAMILIES = {
+    'Wireless Earbuds': 'earbuds',
+    'Water Bottle': 'insulated-bottle',
+    'Scientific Calculator': 'scientific-calculator',
+    'Earbuds in Black Case': 'earbuds',
+    'Black Water Bottle': 'insulated-bottle',
+    'Calculator': 'scientific-calculator',
+    'Calculator Near Lecture Hall': 'scientific-calculator-variant',
+    'Glasses Case': 'glasses-case',
+}
+
+def seeded_image_metadata(relative_path: str, visual_family: str) -> dict:
+    """Extract SVG canvas color and deterministic family signature for demo matches."""
+    asset_path = Path(__file__).parent / relative_path
+    root = ET.parse(asset_path).getroot()
+    view_box = root.get('viewBox', '0 0 0 0').split()
+    width, height = view_box[2], view_box[3]
+    background = next(
+        (node.get('fill') for node in root
+         if node.tag.endswith('rect') and node.get('width') == width
+         and node.get('height') == height),
+        '#ffffff'
+    )
+    signature = hashlib.sha256(
+        f'{visual_family}:{width}x{height}:{background}'.encode('ascii')
+    ).hexdigest()[:16]
+    return {
+        'dimensions': f'{width}x{height}',
+        'dominant_color': background,
+        'phash': signature,
+    }
+
 def get_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -128,13 +164,19 @@ def init_db():
     c.execute('SELECT COUNT(*) FROM items')
     if c.fetchone()[0] == 0:
         for item in SEED_ITEMS:
-            item['image'] = f"/static/images/{SEED_IMAGE_MAP[item['title']]}"
+            image_filename = SEED_IMAGE_MAP[item['title']]
+            item['image'] = f'/static/images/{image_filename}'
+            image_meta = seeded_image_metadata(
+                f'static/images/{image_filename}', SEED_IMAGE_FAMILIES[item['title']]
+            )
             c.execute('''
-                INSERT INTO items (type, title, description, category, color, brand, location, timestamp, image, hidden_detail, contact)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO items (type, title, description, category, color, brand, location,
+                                   timestamp, image, image_meta, hidden_detail, contact)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
                 item['type'], item['title'], item['description'], item['category'], item['color'],
-                item['brand'], item['location'], item['timestamp'], item['image'], item['hidden_detail'], item['contact']
+                item['brand'], item['location'], item['timestamp'], item['image'], json.dumps(image_meta),
+                item['hidden_detail'], item['contact']
             ))
         from agents.matcher_agent import match_items
 
@@ -159,7 +201,7 @@ def init_db():
                 INSERT INTO activity_trace (item_id, agent, action, reasoning, timestamp)
                 VALUES (?, ?, ?, ?, ?)
             ''', (seeded[lost_title]['id'], 'MatcherAgent', 'seed_candidate',
-                  f"Seed candidate scored {match['score']}%; {match['reasoning']}",
+                f"Potential match: {lost_title} / {found_title} ({match['score']}%); {match['reasoning']}",
                   trace_timestamp))
     conn.commit()
     conn.close()

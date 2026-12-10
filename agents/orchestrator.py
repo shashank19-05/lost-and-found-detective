@@ -24,7 +24,10 @@ def run_intake(form, file=None, gemini_vision=None) -> Dict[str, Any]:
 
 def run_match(lost_item: Dict[str, Any], found_item: Dict[str, Any]) -> Dict[str, Any]:
     match = match_items(lost_item, found_item)
-    log_activity(lost_item['id'], 'MatcherAgent', 'match', match['reasoning'])
+    log_activity(
+        lost_item['id'], 'MatcherAgent', 'match',
+        f"Matched {lost_item['title']} with {found_item['title']}; {match['reasoning']}"
+    )
     return match
 
 def run_verification(found_item: Dict[str, Any], claimant_answers: list, attempts: int) -> Dict[str, Any]:

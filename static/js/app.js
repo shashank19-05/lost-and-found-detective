@@ -134,6 +134,17 @@ function fetchStats() {
 function fetchTrace() {
   fetch('/api/activity').then(r => r.json()).then(trace => {
     traceList.replaceChildren();
+    const actionLabels = {
+      seed_index: 'Catalog Indexed',
+      seed_candidate: 'Potential Match Detected',
+      intake: 'Item Reported',
+      candidate_match: 'Potential Match Detected',
+      match: 'Potential Match Detected',
+      questions_generated: 'Ownership Questions Generated',
+      verify: 'Ownership Verification Reviewed',
+      handover: 'Recovery Code Issued',
+      recovered: 'Item Marked Recovered'
+    };
     const agentClasses = {
       IntakeAgent: 'trace-intake',
       MatcherAgent: 'trace-matcher',
@@ -150,11 +161,16 @@ function fetchTrace() {
       agent.textContent = ev.agent;
       const time = document.createElement('time');
       time.dateTime = ev.timestamp;
-      time.textContent = ev.timestamp;
+      const eventDate = new Date(ev.timestamp);
+      time.textContent = Number.isNaN(eventDate.getTime()) ? ev.timestamp
+        : new Intl.DateTimeFormat(undefined, {
+          month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+        }).format(eventDate);
       heading.append(agent, time);
       const action = document.createElement('strong');
       action.className = 'trace-action';
-      action.textContent = ev.action;
+      action.textContent = actionLabels[ev.action]
+        || ev.action.replaceAll('_', ' ').replace(/\b\w/g, char => char.toUpperCase());
       const reasoning = document.createElement('p');
       reasoning.className = 'trace-reasoning';
       reasoning.textContent = ev.reasoning;
