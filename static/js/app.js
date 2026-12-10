@@ -5,7 +5,7 @@ const traceList = document.getElementById('trace-list');
 const matchesList = document.getElementById('matches-list');
 const toast = document.getElementById('toast');
 const tabs = document.querySelectorAll('nav button[role="tab"]');
-const tabPanels = document.querySelectorAll('main > section[role="tabpanel"]');
+const tabPanels = document.querySelectorAll('.view-column > section[role="tabpanel"]');
 const reportForm = document.getElementById('report-form');
 const modal = document.getElementById('verification-modal');
 const verifyForm = document.getElementById('verify-form');
@@ -23,7 +23,13 @@ const statLost = document.getElementById('stat-lost');
 const statFound = document.getElementById('stat-found');
 const statMatches = document.getElementById('stat-matches');
 const statRecovered = document.getElementById('stat-recovered');
+const aiMode = document.getElementById('ai-mode');
+const imageInput = document.getElementById('image');
+const imagePreview = document.getElementById('image-preview');
+const imagePreviewImage = document.getElementById('image-preview-image');
+const clearImageButton = document.getElementById('clear-image');
 let previousFocus = null;
+let imagePreviewUrl = null;
 
 modal.hidden = true;
 activityDetails.open = window.matchMedia('(min-width: 721px)').matches;
@@ -54,6 +60,11 @@ function updatePrivateFields() {
 tabs.forEach((tab, i) => {
   tab.addEventListener('click', () => switchTab(i));
   tab.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      switchTab(i);
+      return;
+    }
     if (e.key === 'ArrowRight') switchTab((i+1)%tabs.length);
     if (e.key === 'ArrowLeft') switchTab((i-1+tabs.length)%tabs.length);
   });
@@ -66,22 +77,25 @@ function renderItems(items, type) {
     const card = document.createElement('div');
     card.className = 'item-card';
     const img = document.createElement('img');
-    img.src = item.image || '/static/uploads/placeholder.svg';
+    img.src = item.image || '/static/images/item-placeholder.svg';
     img.alt = `${item.title} image`;
     card.appendChild(img);
+    const content = document.createElement('div');
+    content.className = 'item-card-content';
     const h3 = document.createElement('h3');
     h3.textContent = item.title;
-    card.appendChild(h3);
+    content.appendChild(h3);
     const desc = document.createElement('p');
     desc.textContent = item.description;
-    card.appendChild(desc);
+    content.appendChild(desc);
     const loc = document.createElement('p');
     loc.textContent = `Location: ${item.location}`;
-    card.appendChild(loc);
+    content.appendChild(loc);
     const status = document.createElement('span');
     status.className = `status-badge ${statusClass(item.status)}`;
     status.textContent = item.status || 'OPEN';
-    card.appendChild(status);
+    content.appendChild(status);
+    card.appendChild(content);
     grid.appendChild(card);
   });
 }
@@ -107,14 +121,47 @@ function fetchItems() {
   });
 }
 
+function fetchStats() {
+  fetch('/api/stats').then(r => r.json()).then(stats => {
+    statLost.textContent = stats.total_lost;
+    statFound.textContent = stats.total_found;
+    statMatches.textContent = stats.active_matches;
+    statRecovered.textContent = stats.recovered;
+    aiMode.textContent = stats.ai_mode === 'Gemini AI' ? 'Gemini Vision AI' : stats.ai_mode;
+  }).catch(() => {});
+}
+
 function fetchTrace() {
   fetch('/api/activity').then(r => r.json()).then(trace => {
-    traceList.innerHTML = '';
-    trace.slice(0, 12).forEach(ev => {
+    traceList.replaceChildren();
+    const agentClasses = {
+      IntakeAgent: 'trace-intake',
+      MatcherAgent: 'trace-matcher',
+      VerifierAgent: 'trace-verifier',
+      RecoveryAgent: 'trace-recovery'
+    };
+    trace.slice(0, 20).forEach(ev => {
       const li = document.createElement('li');
-      li.textContent = `[${ev.timestamp}] ${ev.agent}: ${ev.action} - ${ev.reasoning}`;
-      traceList.appendChild(li);
+      li.className = 'trace-event';
+      const heading = document.createElement('div');
+      heading.className = 'trace-event-heading';
+      const agent = document.createElement('span');
+      agent.className = `agent-badge ${agentClasses[ev.agent] || ''}`;
+      agent.textContent = ev.agent;
+      const time = document.createElement('time');
+      time.dateTime = ev.timestamp;
+      time.textContent = ev.timestamp;
+      heading.append(agent, time);
+      const action = document.createElement('strong');
+      action.className = 'trace-action';
+      action.textContent = ev.action;
+      const reasoning = document.createElement('p');
+      reasoning.className = 'trace-reasoning';
+      reasoning.textContent = ev.reasoning;
+      li.append(heading, action, reasoning);
+      traceList.append(li);
     });
+    traceList.scrollTop = traceList.scrollHeight;
   }).catch(() => {});
 }
 
@@ -126,13 +173,25 @@ function fetchMatches() {
     matches.slice(0, 10).forEach(match => {
       const item = document.createElement('article');
       item.className = 'match-card';
+      const visuals = document.createElement('div');
+      visuals.className = 'match-visuals';
+      [[match.lost_image, match.lost_title], [match.found_image, match.found_title]].forEach(([src, title]) => {
+        const image = document.createElement('img');
+        image.src = src || '/static/images/item-placeholder.svg';
+        image.alt = `${title} reference image`;
+        visuals.appendChild(image);
+      });
+      const content = document.createElement('div');
+      content.className = 'match-content';
       const topline = document.createElement('div');
       topline.className = 'match-topline';
       const eyebrow = document.createElement('span');
       eyebrow.className = 'eyebrow';
       eyebrow.textContent = 'CANDIDATE PAIR';
       const confidence = document.createElement('span');
-      confidence.className = 'confidence-badge';
+      const confidenceClass = match.score >= 75 ? 'confidence-high'
+        : match.score >= 55 ? 'confidence-medium' : 'confidence-low';
+      confidence.className = `confidence-badge ${confidenceClass}`;
       confidence.textContent = `${match.score}% Match`;
       topline.append(eyebrow, confidence);
       const pair = document.createElement('div');
@@ -192,7 +251,8 @@ function fetchMatches() {
       button.textContent = 'Verify Ownership';
       button.addEventListener('click', () => startVerification(match.lost_id, match.found_id));
       footer.appendChild(button);
-      item.append(topline, pair, signalGrid, reasoning, footer);
+      content.append(topline, pair, signalGrid, reasoning, footer);
+      item.append(visuals, content);
       matchesList.appendChild(item);
     });
     if (!matches.length) {
@@ -203,6 +263,37 @@ function fetchMatches() {
     }
   }).catch(() => {});
 }
+
+function clearImagePreview() {
+  if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+  imagePreviewUrl = null;
+  imagePreviewImage.removeAttribute('src');
+  imagePreview.hidden = true;
+}
+
+imageInput.addEventListener('change', () => {
+  const file = imageInput.files?.[0];
+  if (!file) {
+    clearImagePreview();
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024 || !/^image\/(png|jpeg|webp)$/.test(file.type)) {
+    showToast('Choose a PNG, JPG, or WEBP image under 2 MB.');
+    imageInput.value = '';
+    clearImagePreview();
+    return;
+  }
+  clearImagePreview();
+  imagePreviewUrl = URL.createObjectURL(file);
+  imagePreviewImage.src = imagePreviewUrl;
+  imagePreview.hidden = false;
+});
+
+clearImageButton.addEventListener('click', () => {
+  imageInput.value = '';
+  clearImagePreview();
+  imageInput.focus();
+});
 
 reportForm.onsubmit = function(e) {
   e.preventDefault();
@@ -220,6 +311,8 @@ reportForm.onsubmit = function(e) {
     switchTab(formData.get('type') === 'lost' ? 1 : 2);
     reportForm.reset();
     updatePrivateFields();
+    clearImagePreview();
+    fetchStats();
   }).catch(error => showToast(error.message));
 };
 
@@ -246,6 +339,7 @@ function startVerification(lostId, foundId) {
       verifyQuestions.append(label, input);
     });
     modal.hidden = false;
+    fetchTrace();
     verifyQuestions.querySelector('input')?.focus();
     verifyForm.onsubmit = function(ev) {
       ev.preventDefault();
@@ -254,14 +348,25 @@ function startVerification(lostId, foundId) {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({lost_id: lostId, found_id: foundId, answers})
-      }).then(r => r.json()).then(res => {
+      }).then(async r => ({...await r.json(), httpStatus: r.status})).then(res => {
+        fetchTrace();
+        if (res.httpStatus === 429) {
+          showToast(res.error || 'Verification attempts are locked.');
+          closeVerification();
+          return;
+        }
+        if (res.httpStatus >= 400) throw new Error(res.error || 'Verification failed.');
         if (res.status === 'VERIFIED') {
           showToast('Ownership verified! Proceeding to recovery...');
           fetch('/api/recover', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({lost_id: lostId, found_id: foundId})
-          }).then(r => r.json()).then(rec => {
+          }).then(async r => {
+            const rec = await r.json();
+            if (!r.ok) throw new Error(rec.error || 'Recovery setup failed.');
+            return rec;
+          }).then(rec => {
             showToast(`Handover code: ${rec.handover_code} at ${rec.location}`);
             recoveryNotice.textContent = rec.notifications.lost_owner.message;
             recoveryCodeInput.value = rec.handover_code;
@@ -271,10 +376,8 @@ function startVerification(lostId, foundId) {
             fetchItems();
             fetchMatches();
             fetchTrace();
+            fetchStats();
           });
-        } else if (res.status === 'LOCKED') {
-          showToast('Verification locked. Too many attempts.');
-          closeVerification();
         } else if (res.status === 'NEEDS_MORE_INFO') {
           showToast('Some details matched. Add precise details and try again.');
         } else {
@@ -282,7 +385,7 @@ function startVerification(lostId, foundId) {
         }
       }).catch(() => showToast('Verification request failed.'));
     };
-  }).catch(() => showToast('Could not load verification questions.'));
+  }).catch(error => showToast(error.message || 'Could not load verification questions.'));
 }
 
 reportType.addEventListener('change', updatePrivateFields);
@@ -307,6 +410,7 @@ completeRecoveryButton.addEventListener('click', () => {
     fetchItems();
     fetchMatches();
     fetchTrace();
+    fetchStats();
   }).catch(error => showToast(error.message));
 });
 window.onclick = e => { if (e.target === modal) closeVerification(); };
@@ -333,4 +437,5 @@ fetchItems();
 updatePrivateFields();
 fetchMatches();
 fetchTrace();
-window.setInterval(() => { fetchMatches(); fetchTrace(); }, 5000);
+fetchStats();
+window.setInterval(() => { fetchMatches(); fetchTrace(); fetchStats(); }, 5000);

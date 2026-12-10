@@ -36,7 +36,8 @@ def run_verification(found_item: Dict[str, Any], claimant_answers: list, attempt
 
 def run_recovery(lost_item: Dict[str, Any], found_item: Dict[str, Any]):
     code, location, notifications = recovery_workflow(lost_item, found_item)
-    log_activity(lost_item['id'], 'RecoveryAgent', 'handover', f"Handover code: {code}, Location: {location}")
+    log_activity(lost_item['id'], 'RecoveryAgent', 'handover',
+                 f"Pickup handover assigned at {location}.")
     return code, location, notifications
 
 def get_activity_trace(item_id: int) -> list:

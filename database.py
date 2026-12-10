@@ -4,7 +4,7 @@ SQLite schema and auto-seeding for Lost & Found Detective
 import sqlite3
 import os
 from datetime import datetime, timedelta
-from config import CAMPUS_ZONES, SVG_COLORS
+from config import CAMPUS_ZONES
 
 DB_PATH = 'instance/lostfound.db'
 
@@ -64,6 +64,17 @@ SEED_ITEMS = [
     }
 ]
 
+SEED_IMAGE_MAP = {
+    'Wireless Earbuds': 'seed_0.svg',
+    'Water Bottle': 'seed_1.svg',
+    'Scientific Calculator': 'seed_2.svg',
+    'Earbuds in Black Case': 'seed_3.svg',
+    'Black Water Bottle': 'seed_4.svg',
+    'Calculator': 'seed_5.svg',
+    'Calculator Near Lecture Hall': 'seed_6.svg',
+    'Glasses Case': 'seed_7.svg',
+}
+
 def get_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -116,10 +127,8 @@ def init_db():
     # Seed only if empty
     c.execute('SELECT COUNT(*) FROM items')
     if c.fetchone()[0] == 0:
-        for i, item in enumerate(SEED_ITEMS):
-            # Assign SVG color for placeholder
-            color = SVG_COLORS[i % len(SVG_COLORS)]
-            item['image'] = f'/static/images/seed_{i}.svg'
+        for item in SEED_ITEMS:
+            item['image'] = f"/static/images/{SEED_IMAGE_MAP[item['title']]}"
             c.execute('''
                 INSERT INTO items (type, title, description, category, color, brand, location, timestamp, image, hidden_detail, contact)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -127,5 +136,30 @@ def init_db():
                 item['type'], item['title'], item['description'], item['category'], item['color'],
                 item['brand'], item['location'], item['timestamp'], item['image'], item['hidden_detail'], item['contact']
             ))
+        from agents.matcher_agent import match_items
+
+        seeded = {}
+        c.execute('SELECT * FROM items')
+        seeded = {row['title']: dict(row) for row in c.fetchall()}
+        trace_timestamp = datetime.now().isoformat(timespec='seconds')
+        c.execute('''
+            INSERT INTO activity_trace (item_id, agent, action, reasoning, timestamp)
+            VALUES (?, ?, ?, ?, ?)
+        ''', (seeded['Wireless Earbuds']['id'], 'IntakeAgent', 'seed_index',
+              'Indexed eight campus listings; private values excluded from the activity trace.',
+              trace_timestamp))
+        seeded_pairs = [
+            ('Wireless Earbuds', 'Earbuds in Black Case'),
+            ('Water Bottle', 'Black Water Bottle'),
+            ('Scientific Calculator', 'Calculator'),
+        ]
+        for lost_title, found_title in seeded_pairs:
+            match = match_items(seeded[lost_title], seeded[found_title])
+            c.execute('''
+                INSERT INTO activity_trace (item_id, agent, action, reasoning, timestamp)
+                VALUES (?, ?, ?, ?, ?)
+            ''', (seeded[lost_title]['id'], 'MatcherAgent', 'seed_candidate',
+                  f"Seed candidate scored {match['score']}%; {match['reasoning']}",
+                  trace_timestamp))
     conn.commit()
     conn.close()
