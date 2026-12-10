@@ -3,3 +3,4 @@ python-dotenv
 pillow
 pytest
 google-genai
+gunicorn
