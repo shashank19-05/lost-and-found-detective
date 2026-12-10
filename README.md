@@ -67,8 +67,17 @@ The dashboard summary is available as JSON from `GET /api/stats` (`total_lost`, 
 - Gemini API is optional; all features work locally.
 - Future: Add SMS/email notifications, admin dashboard, multi-language support, and advanced ML matching.
 
-## 5. Evaluation Highlights
-- **Security:** No API keys or secrets in repo; `.env` ignored; XSS-sanitized; hidden details/contact never exposed; strict file validation; parameterized SQL.
-- **Efficiency:** Minimal dependencies; SQLite; <1MB repo; instant demo with seeded data; no heavy folders.
-- **Accessibility:** Semantic HTML5, ARIA, visible focus, keyboard navigation, high contrast, WCAG 2.1 AA.
-- **Testing:** 18 pytest checks cover the eight-item seed profile, matcher scoring, impossible timestamps, question privacy, attempt lockout, invalid and oversized images, malformed payloads, public data privacy, and full recovery.
+## 5. Architecture & Evaluation Highlights
+- **4-Agent Pipeline Mapping:**
+  - `IntakeAgent` ([agents/intake_agent.py](agents/intake_agent.py)): Sanitizes inputs against XSS, extracts tags (with optional Gemini Vision), normalizes text tokens, and precomputes Pillow visual fingerprints (dominant color bucket, 64-bit average perceptual hash, and compact feature vector).
+  - `MatcherAgent` ([agents/matcher_agent.py](agents/matcher_agent.py)): Scores Lost vs. Found items purely from stored features without reopening image files (40% description/tags, 20% visual similarity via RGB distance + Hamming perceptual hash, 20% campus zone proximity, 20% timestamp plausibility) and skips `RECOVERED` items.
+  - `VerifierAgent` ([agents/verifier_agent.py](agents/verifier_agent.py)): Generates non-leaking private-clue questions, evaluates answers with token matching, and enforces 3-attempt lockout.
+  - `RecoveryAgent` ([agents/recovery_agent.py](agents/recovery_agent.py)): Issues cryptographically random one-time handover codes (`LFD-XXXX`), selects supervised campus pickup points, and logs redacted notifications without exposing contact details.
+  - `Orchestrator` ([agents/orchestrator.py](agents/orchestrator.py)): Coordinates agent execution and records bounded traces in `agent_logs` and `notifications`.
+- **Database Indexing & Caching:**
+  - [database.py](database.py): Request-scoped SQLite connection reuse via Flask `g` + `@app.teardown_appcontext`, `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL` (file-backed DBs), composite indexes on `items(item_type, status)`, `items(created_at DESC)`, `matches(lost_item_id, found_item_id)`, `matches(status, score DESC)`, `agent_logs(created_at DESC)`, and `notifications(created_at DESC)`.
+  - [app.py](app.py) & [static/js/app.js](static/js/app.js): SQL `JOIN` match queries, single-query SQL aggregate stats, `Cache-Control` / `SEND_FILE_MAX_AGE_DEFAULT` static caching, and consolidated `/api/dashboard` polling.
+- **Security & Configuration:**
+  - [config.py](config.py): Typed constants and Enums (`ItemType`, `ItemStatus`, `VerificationStatus`), Vercel `/tmp` read-only fallback (`VERCEL` env), no hardcoded secrets, parameterized SQL, strict Pillow upload verification, and hidden details/contact masking.
+- **Accessibility & Testing:**
+  - Semantic HTML5, ARIA tab/dialog/progressbar roles, visible focus, high contrast, and comprehensive `pytest` coverage across security, matching, visual fingerprinting, indexing/stats, and recovery workflows.

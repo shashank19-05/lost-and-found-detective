@@ -216,3 +216,123 @@ def test_end_to_end_workflow(tmp_path, monkeypatch):
         'lost_id': lost_id, 'found_id': found_id
     })
     assert duplicate_claim.status_code == 409
+
+
+def test_sqlite_indexes_pragmas_and_stats_aggregation(tmp_path, monkeypatch):
+    db_file = tmp_path / 'indexed.db'
+    monkeypatch.setattr(database, 'DB_PATH', str(db_file))
+    database.init_db()
+
+    conn = database._open_connection(str(db_file))
+    try:
+        fk = conn.execute('PRAGMA foreign_keys').fetchone()[0]
+        jm = conn.execute('PRAGMA journal_mode').fetchone()[0]
+        indexes = {
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
+        }
+    finally:
+        conn.close()
+
+    assert fk == 1
+    assert jm.lower() == 'wal'
+    assert {
+        'idx_items_type_status',
+        'idx_items_created_at',
+        'idx_matches_pair',
+        'idx_matches_status_score',
+        'idx_agent_logs_created_at',
+        'idx_notifications_created_at',
+    }.issubset(indexes)
+
+    mem_conn = database._open_connection(':memory:')
+    try:
+        assert mem_conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+        assert mem_conn.execute('PRAGMA journal_mode').fetchone()[0].lower() == 'memory'
+    finally:
+        mem_conn.close()
+
+    client = app.test_client()
+    dash = client.get('/api/dashboard')
+    assert dash.status_code == 200
+    assert dash.headers.get('Cache-Control') == 'no-store'
+    payload = dash.get_json()
+    assert set(payload) == {'items', 'matches', 'trace', 'stats'}
+    assert payload['stats']['total_lost'] == 3
+    assert payload['stats']['total_found'] == 5
+    assert payload['stats']['active_matches'] == 4
+
+    css_resp = client.get('/static/css/styles.css')
+    assert css_resp.status_code == 200
+    assert 'max-age=86400' in css_resp.headers.get('Cache-Control', '')
+
+
+def test_uploaded_image_local_visual_matching_and_recovered_exclusion(tmp_path, monkeypatch):
+    from PIL import Image, ImageDraw
+
+    monkeypatch.setattr(database, 'DB_PATH', str(tmp_path / 'visual_flow.db'))
+    monkeypatch.setitem(app.config, 'UPLOAD_FOLDER', str(tmp_path / 'uploads'))
+    monkeypatch.setenv('APP_MODE', 'local')
+    database.init_db()
+
+    def make_png_bytes(bg_color, fg_color):
+        buf = io.BytesIO()
+        img = Image.new('RGB', (48, 48), bg_color)
+        ImageDraw.Draw(img).rectangle([12, 12, 36, 36], fill=fg_color)
+        img.save(buf, format='PNG')
+        buf.seek(0)
+        return buf
+
+    client = app.test_client()
+    lost_resp = client.post(
+        '/api/intake',
+        data={
+            'type': 'lost',
+            'title': 'Blue Backpack',
+            'description': 'Navy backpack with silver zipper',
+            'location': 'Cafeteria',
+            'image': (make_png_bytes((25, 55, 140), (220, 220, 220)), 'lost_bag.png'),
+        },
+        content_type='multipart/form-data',
+    )
+    assert lost_resp.status_code == 201
+    lost_id = lost_resp.get_json()['id']
+
+    found_resp = client.post(
+        '/api/intake',
+        data={
+            'type': 'found',
+            'title': 'Found Navy Backpack',
+            'description': 'Navy backpack silver zipper found at cafeteria',
+            'location': 'Cafeteria',
+            'private_clue': 'Red luggage tag inside pocket',
+            'image': (make_png_bytes((28, 58, 142), (218, 218, 218)), 'found_bag.png'),
+        },
+        content_type='multipart/form-data',
+    )
+    assert found_resp.status_code == 201
+    found_json = found_resp.get_json()
+    found_id = found_json['id']
+    pair_match = next(
+        m for m in found_json['matches'] if m['lost_id'] == lost_id and m['found_id'] == found_id
+    )
+    assert pair_match['signals']['image'] > 90
+    assert 'Image:' in pair_match['reasoning']
+
+    trace_text = str(client.get(f'/api/activity/{found_id}').get_json())
+    assert 'visual fingerprint' in trace_text
+    assert 'Red luggage tag' not in trace_text
+
+    # Complete full verification and recovery, then confirm RECOVERED pair is excluded from active matches
+    assert client.post('/api/verify/questions', json={'lost_id': lost_id, 'found_id': found_id}).status_code == 200
+    assert client.post('/api/verify', json={
+        'lost_id': lost_id, 'found_id': found_id, 'answers': ['red', 'luggage']
+    }).get_json()['status'] == 'VERIFIED'
+    handover_code = client.post('/api/recover', json={'lost_id': lost_id, 'found_id': found_id}).get_json()['handover_code']
+    assert client.post('/api/recovery/complete', json={'handover_code': handover_code}).status_code == 200
+
+    active_matches = client.get('/api/matches').get_json()
+    assert not any(m['lost_id'] == lost_id and m['found_id'] == found_id for m in active_matches)
+    stats = client.get('/api/stats').get_json()
+    assert stats['recovered'] == 1
+    assert stats['active_matches'] == 4
