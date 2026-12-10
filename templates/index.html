@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4f7fb">
+  <title>Lost &amp; Found Detective</title>
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-lockup">
+      <p class="eyebrow">CAMPUS RECOVERY NETWORK</p>
+      <h1>Lost &amp; Found <span>Detective</span></h1>
+    </div>
+    <nav aria-label="Main navigation">
+      <ul role="tablist" aria-label="Dashboard views">
+        <li><button role="tab" aria-controls="matches-section" aria-selected="true" id="tab-matches">Smart Matches</button></li>
+        <li><button role="tab" aria-controls="lost-section" aria-selected="false" id="tab-lost">Lost Items</button></li>
+        <li><button role="tab" aria-controls="found-section" aria-selected="false" id="tab-found">Found Items</button></li>
+        <li><button role="tab" aria-controls="report-section" aria-selected="false" id="tab-report">Report Item</button></li>
+        <li><button role="tab" aria-controls="recovery-section" aria-selected="false" id="tab-recovery">Notifications &amp; Recovery</button></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main class="dashboard">
+    <section class="summary-bar" aria-label="Campus recovery summary">
+      <div class="summary-heading">
+        <p class="eyebrow">LIVE CAMPUS OVERVIEW</p>
+        <span class="mode-badge"><span class="mode-dot" aria-hidden="true"></span><span id="ai-mode">{{ mode_label }}</span></span>
+      </div>
+      <dl class="summary-stats">
+        <div class="stat"><dt>Total Lost</dt><dd id="stat-lost">0</dd></div>
+        <div class="stat"><dt>Total Found</dt><dd id="stat-found">0</dd></div>
+        <div class="stat"><dt>Active Matches</dt><dd id="stat-matches">0</dd></div>
+        <div class="stat"><dt>Recovered Items</dt><dd id="stat-recovered">0</dd></div>
+      </dl>
+    </section>
+
+    <div class="dashboard-layout">
+      <div class="view-column">
+        <section id="matches-section" class="view-panel" role="tabpanel" aria-labelledby="tab-matches" tabindex="0">
+          <div class="section-heading">
+            <div><p class="eyebrow">MATCH INTELLIGENCE</p><h2>Smart Matches</h2></div>
+            <span class="section-note">Ranked by four evidence signals</span>
+          </div>
+          <div id="matches-list" class="match-list" aria-live="polite"></div>
+        </section>
+
+        <section id="lost-section" class="view-panel" role="tabpanel" aria-labelledby="tab-lost" tabindex="0" hidden>
+          <div class="section-heading"><div><p class="eyebrow">REPORTED MISSING</p><h2>Lost Items</h2></div></div>
+          <div id="lost-list" class="item-grid"></div>
+        </section>
+
+        <section id="found-section" class="view-panel" role="tabpanel" aria-labelledby="tab-found" tabindex="0" hidden>
+          <div class="section-heading"><div><p class="eyebrow">IN SAFE CUSTODY</p><h2>Found Items</h2></div></div>
+          <div id="found-list" class="item-grid"></div>
+        </section>
+
+        <section id="report-section" class="view-panel" role="tabpanel" aria-labelledby="tab-report" tabindex="0" hidden>
+          <div class="section-heading"><div><p class="eyebrow">ADD A CASE</p><h2>Report an Item</h2></div></div>
+          <form id="report-form" enctype="multipart/form-data" autocomplete="off">
+            <div class="form-grid">
+              <div class="form-field"><label for="type">Report type</label><select id="type" name="type" required><option value="lost">Lost</option><option value="found">Found</option></select></div>
+              <div class="form-field"><label for="title">Item name</label><input id="title" name="title" type="text" maxlength="50" required></div>
+              <div class="form-field field-wide"><label for="description">Description</label><textarea id="description" name="description" maxlength="200" required></textarea></div>
+              <div class="form-field"><label for="location">Campus location</label><input id="location" name="location" type="text" maxlength="50" required list="locations"><datalist id="locations">{% for zone in zones %}<option value="{{ zone }}">{% endfor %}</datalist></div>
+              <div class="form-field"><label for="timestamp">When was it lost or found?</label><input id="timestamp" name="timestamp" type="datetime-local"></div>
+              <div id="found-private-fields" class="form-field field-wide" hidden><label for="hidden-detail">Private ownership clue (never shown publicly)</label><input id="hidden-detail" name="private_clue" type="text" maxlength="200" autocomplete="off"></div>
+              <div class="form-field"><label for="contact">Contact email (private)</label><input id="contact" name="contact" type="email" maxlength="120" autocomplete="email"></div>
+              <div class="form-field"><label for="image">Item photo (PNG/JPG/WEBP, max 2 MB)</label><input id="image" name="image" type="file" accept="image/png,image/jpeg,image/jpg,image/webp"></div>
+            </div>
+            <button class="button button-primary" type="submit">Submit Report</button>
+          </form>
+        </section>
+
+        <section id="recovery-section" class="view-panel" role="tabpanel" aria-labelledby="tab-recovery" tabindex="0" hidden>
+          <div class="section-heading"><div><p class="eyebrow">SECURE HANDOVER</p><h2>Notifications &amp; Recovery</h2></div></div>
+          <div class="recovery-panel">
+            <span class="recovery-icon" aria-hidden="true">✓</span>
+            <p id="recovery-notice" aria-live="polite">No verified handovers yet.</p>
+          </div>
+          <div id="recovery-controls" class="form-field recovery-code-field" hidden>
+            <label for="recovery-code">One-time handover code</label>
+            <input id="recovery-code" name="recovery-code" autocomplete="one-time-code">
+            <button id="complete-recovery" class="button button-primary" type="button">Confirm Pickup</button>
+          </div>
+        </section>
+      </div>
+
+      <aside id="activity-trace" aria-label="Live Agent Activity Trace">
+        <details id="activity-details">
+          <summary><span class="trace-live-dot" aria-hidden="true"></span>Live Agent Activity Trace</summary>
+          <p class="trace-caption">Timestamped decisions from each recovery agent.</p>
+          <ul id="trace-list" aria-live="polite"></ul>
+        </details>
+      </aside>
+    </div>
+  </main>
+
+  <div id="verification-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="verification-title" hidden>
+    <div class="modal-content">
+      <p class="eyebrow">PRIVATE CLAIM CHECK</p>
+      <h2 id="verification-title">Ownership Verification</h2>
+      <p class="modal-intro">Answer details only the owner would know. Your answers are never shown to the finder.</p>
+      <form id="verify-form">
+        <div id="verify-questions"></div>
+        <div class="modal-actions">
+          <button class="button button-primary" type="submit">Submit Answers</button>
+          <button class="button button-secondary" type="button" id="verify-cancel">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
