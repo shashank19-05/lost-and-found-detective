@@ -30,7 +30,6 @@ const imagePreviewImage = document.getElementById('image-preview-image');
 const clearImageButton = document.getElementById('clear-image');
 let previousFocus = null;
 let imagePreviewUrl = null;
-let dashboardRequestInFlight = false;
 
 modal.hidden = true;
 activityDetails.open = window.matchMedia('(min-width: 721px)').matches;
@@ -114,17 +113,27 @@ function updateStats(items) {
   statRecovered.textContent = items.filter(item => item.status === 'RECOVERED').length;
 }
 
-function applyStats(stats) {
-  if (!stats) return;
-  statLost.textContent = stats.total_lost;
-  statFound.textContent = stats.total_found;
-  statMatches.textContent = stats.active_matches;
-  statRecovered.textContent = stats.recovered;
-  aiMode.textContent = stats.ai_mode === 'Gemini AI' ? 'Gemini Vision AI' : stats.ai_mode;
+function fetchItems() {
+  fetch('/api/items').then(r => r.json()).then(items => {
+    updateStats(items);
+    renderItems(items, 'lost');
+    renderItems(items, 'found');
+  });
 }
 
-function renderTrace(trace) {
-  traceList.replaceChildren();
+function fetchStats() {
+  fetch('/api/stats').then(r => r.json()).then(stats => {
+    statLost.textContent = stats.total_lost;
+    statFound.textContent = stats.total_found;
+    statMatches.textContent = stats.active_matches;
+    statRecovered.textContent = stats.recovered;
+    aiMode.textContent = stats.ai_mode === 'Gemini AI' ? 'Gemini Vision AI' : stats.ai_mode;
+  }).catch(() => {});
+}
+
+function fetchTrace() {
+  fetch('/api/activity').then(r => r.json()).then(trace => {
+    traceList.replaceChildren();
     const actionLabels = {
       seed_index: 'Catalog Indexed',
       seed_candidate: 'Potential Match Detected',
@@ -169,16 +178,14 @@ function renderTrace(trace) {
       traceList.append(li);
     });
     traceList.scrollTop = traceList.scrollHeight;
+  }).catch(() => {});
 }
 
-function fetchTrace() {
-  return fetch('/api/activity').then(r => r.json()).then(renderTrace).catch(() => {});
-}
-
-function renderMatches(matches) {
+function fetchMatches() {
   if (!modal.hidden) return;
-  statMatches.textContent = matches.length;
-  matchesList.replaceChildren();
+  fetch('/api/matches').then(r => r.json()).then(matches => {
+    statMatches.textContent = matches.length;
+    matchesList.replaceChildren();
     matches.slice(0, 10).forEach(match => {
       const item = document.createElement('article');
       item.className = 'match-card';
@@ -270,31 +277,7 @@ function renderMatches(matches) {
       empty.textContent = 'No likely matches yet. New candidate pairs will appear as reports arrive.';
       matchesList.appendChild(empty);
     }
-}
-
-function refreshDashboard(options = {}) {
-  const { force = false } = options;
-  if (dashboardRequestInFlight && !force) return Promise.resolve();
-  dashboardRequestInFlight = true;
-  return fetch('/api/dashboard')
-    .then(r => r.json())
-    .then(data => {
-      if (Array.isArray(data.items)) {
-        updateStats(data.items);
-        renderItems(data.items, 'lost');
-        renderItems(data.items, 'found');
-      }
-      if (Array.isArray(data.matches)) renderMatches(data.matches);
-      if (Array.isArray(data.trace)) renderTrace(data.trace);
-      if (data.stats) applyStats(data.stats);
-    })
-    .catch(() => {})
-    .finally(() => { dashboardRequestInFlight = false; });
-}
-
-function fetchMatches() {
-  if (!modal.hidden) return Promise.resolve();
-  return fetch('/api/matches').then(r => r.json()).then(renderMatches).catch(() => {});
+  }).catch(() => {});
 }
 
 function clearImagePreview() {
@@ -338,11 +321,14 @@ reportForm.onsubmit = function(e) {
     const res = await r.json();
     if (!r.ok) throw new Error(res.error || 'Submission failed.');
     showToast(res.matches?.length ? `Report saved; ${res.matches.length} potential match(es) found.` : 'Item submitted.');
-    refreshDashboard({ force: true });
+    fetchItems();
+    fetchMatches();
+    fetchTrace();
     switchTab(formData.get('type') === 'lost' ? 1 : 2);
     reportForm.reset();
     updatePrivateFields();
     clearImagePreview();
+    fetchStats();
   }).catch(error => showToast(error.message));
 };
 
@@ -403,7 +389,10 @@ function startVerification(lostId, foundId) {
             recoveryControls.hidden = false;
             closeVerification();
             switchTab(4);
-            refreshDashboard({ force: true });
+            fetchItems();
+            fetchMatches();
+            fetchTrace();
+            fetchStats();
           });
         } else if (res.status === 'NEEDS_MORE_INFO') {
           showToast('Some details matched. Add precise details and try again.');
@@ -434,7 +423,10 @@ completeRecoveryButton.addEventListener('click', () => {
     recoveryNotice.textContent = 'Pickup confirmed. The item pair is marked recovered.';
     recoveryControls.hidden = true;
     recoveryCodeInput.value = '';
-    refreshDashboard({ force: true });
+    fetchItems();
+    fetchMatches();
+    fetchTrace();
+    fetchStats();
   }).catch(error => showToast(error.message));
 });
 window.onclick = e => { if (e.target === modal) closeVerification(); };
@@ -457,10 +449,9 @@ document.addEventListener('keydown', event => {
   }
 });
 
+fetchItems();
 updatePrivateFields();
-refreshDashboard();
-window.setInterval(() => {
-  if (!document.hidden && modal.hidden) {
-    refreshDashboard();
-  }
-}, 8000);
+fetchMatches();
+fetchTrace();
+fetchStats();
+window.setInterval(() => { fetchMatches(); fetchTrace(); fetchStats(); }, 5000);
